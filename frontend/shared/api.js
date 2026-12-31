@@ -61,13 +61,45 @@ const pb = {
     return res.record;
   },
 
-  async register({ email, password, passwordConfirm, role = "trainer", name = "" }) {
+  async register({ email, password, passwordConfirm, role = "trainer", name = "", inviteCode = "" }) {
+    let ownerId = "";
+    let inviteRecord = null;
+
+    if (role === "client") {
+      const cleanCode = inviteCode.trim();
+      if (!/^\d{6}$/.test(cleanCode)) {
+        throw new Error("Please enter a valid 6-digit invite code from your trainer.");
+      }
+
+      const found = await apiRequest(
+        `/api/collections/client_invites/records?filter=${encodeURIComponent(`code = "${cleanCode}" && used = false`)}`
+      );
+      if (!found.items || !found.items.length) {
+        throw new Error("Invalid or already used invite code.");
+      }
+      inviteRecord = found.items[0];
+      ownerId = inviteRecord.trainer;
+    }
+
+    const payload = { email, password, passwordConfirm, role, name };
+    if (ownerId) payload.owner = ownerId;
+
     const record = await apiRequest("/api/collections/users/records", {
       method: "POST",
-      body: { email, password, passwordConfirm, role, name }
+      body: payload
     });
+
     // Auto-login after creating account
     await this.login(email, password);
+
+    // Mark the 6-digit invite code as used
+    if (inviteRecord) {
+      await apiRequest(`/api/collections/client_invites/records/${inviteRecord.id}`, {
+        method: "PATCH",
+        body: { used: true, used_by: record.id }
+      });
+    }
+
     return record;
   },
 

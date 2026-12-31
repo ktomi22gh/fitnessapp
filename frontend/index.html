@@ -49,6 +49,10 @@
             <option value="client">Client</option>
           </select>
         </div>
+        <div class="field hidden" id="inviteCodeField">
+          <label for="regInviteCode">6-Digit Invite Code (from your trainer)</label>
+          <input id="regInviteCode" type="text" inputmode="numeric" maxlength="6" placeholder="e.g. 482910" />
+        </div>
         <div class="field">
           <label for="regPassword">Password (min 8 chars)</label>
           <input id="regPassword" type="password" minlength="8" required autocomplete="new-password" />
@@ -69,12 +73,24 @@
     const loginForm = document.getElementById("loginForm");
     const registerForm = document.getElementById("registerForm");
     const errorBox = document.getElementById("errorBox");
+    const regRole = document.getElementById("regRole");
+    const inviteCodeField = document.getElementById("inviteCodeField");
+    const regInviteCode = document.getElementById("regInviteCode");
 
     function redirectByRole(user) {
       window.location.href = user.role === "trainer"
         ? "/trainer/index.html"
         : "/client/index.html";
     }
+
+    function toggleInviteField() {
+      const isClient = regRole.value === "client";
+      inviteCodeField.classList.toggle("hidden", !isClient);
+      regInviteCode.required = isClient;
+    }
+
+    regRole.addEventListener("change", toggleInviteField);
+    toggleInviteField();
 
     // Already logged in? Skip login screen.
     if (pb.auth.isLoggedIn()) {
@@ -124,7 +140,8 @@
         await pb.register({
           name: document.getElementById("regName").value.trim(),
           email: document.getElementById("regEmail").value.trim(),
-          role: document.getElementById("regRole").value,
+          role: regRole.value,
+          inviteCode: regInviteCode.value.trim(),
           password,
           passwordConfirm
         });

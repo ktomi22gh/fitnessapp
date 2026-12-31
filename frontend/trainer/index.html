@@ -121,6 +121,10 @@
       <div class="card">
         <h2 class="section-title">My Clients</h2>
         <p class="muted">Select a client to manage workouts and sets.</p>
+        <div style="margin: 0.9rem 0;">
+          <button class="btn btn-sm" id="genInviteBtn" type="button">+ Generate 6-Digit Code</button>
+          <div id="inviteCodeDisplay" class="muted" style="margin-top: 0.5rem;"></div>
+        </div>
         <ul class="client-list" id="clientList">
           <li class="muted">Loading clients...</li>
         </ul>
@@ -198,7 +202,7 @@
 
         if (!res.items.length) {
           clientListEl.innerHTML =
-            `<li class="muted">No clients yet. In PocketBase Admin, set a client's <code>owner</code> field to <code>${trainer.id}</code>.</li>`;
+            `<li class="muted">No clients yet. Click <strong>+ Generate 6-Digit Code</strong> above and give the code to your client when they register.</li>`;
           return;
         }
 
@@ -355,6 +359,22 @@
         await loadWorkouts(selectedClient.id);
       } catch (err) {
         showError(`Create workout failed: ${err.message}`);
+      }
+    });
+
+    document.getElementById("genInviteBtn").addEventListener("click", async () => {
+      showError("");
+      const display = document.getElementById("inviteCodeDisplay");
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      try {
+        await pb.createRecord("client_invites", {
+          code,
+          trainer: trainer.id,
+          used: false
+        });
+        display.innerHTML = `Give this code to your client: <strong style="color:var(--accent);font-size:1.15rem;letter-spacing:0.15em;">${code}</strong>`;
+      } catch (err) {
+        showError(`Failed to generate code: ${err.message}`);
       }
     });
 
