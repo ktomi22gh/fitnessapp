@@ -1,0 +1,1 @@
+.\backend\pocketbase.exe serve --publicDir=frontend
