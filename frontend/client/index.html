@@ -3,26 +3,175 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Client View</title>
+  <title>My Workouts</title>
   <link rel="stylesheet" href="/shared/styles.css" />
+  <style>
+    .muted {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .workout-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .workout-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.5rem;
+      margin-bottom: 0.35rem;
+    }
+    .workout-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+    .sets-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0.75rem;
+      font-size: 0.95rem;
+    }
+    .sets-table th, .sets-table td {
+      text-align: left;
+      padding: 0.55rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .sets-table tr:last-child td {
+      border-bottom: none;
+    }
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+  </style>
 </head>
 <body>
   <div class="container">
     <div class="topbar">
-      <h1>My Workouts</h1>
+      <div>
+        <h1 id="pageTitle">My Workouts</h1>
+        <p class="muted" id="clientInfo"></p>
+      </div>
       <button class="btn btn-secondary" onclick="pb.logout()">Log Out</button>
     </div>
-    <div class="card">
-      <p id="welcome"></p>
+
+    <div class="error" id="statusBox"></div>
+
+    <div id="workoutList">
+      <div class="card">
+        <p class="muted">Loading your workouts...</p>
+      </div>
     </div>
   </div>
+
   <script src="/shared/api.js"></script>
   <script>
-    const user = pb.requireAuth("client");
-    if (user) {
-      pb.applyBranding(user);
-      document.getElementById("welcome").textContent =
-        `Signed in as client: ${user.name || user.email} (ID: ${user.id})`;
+    const client = pb.requireAuth("client");
+    const statusBox = document.getElementById("statusBox");
+    const workoutListEl = document.getElementById("workoutList");
+
+    if (client) {
+      document.getElementById("clientInfo").textContent =
+        `${client.name || client.email}`;
+      loadTrainerBranding();
+      loadMyWorkouts();
+    }
+
+    function showError(msg) {
+      statusBox.textContent = msg || "";
+    }
+
+    async function loadTrainerBranding() {
+      if (!client.owner) return;
+      try {
+        const res = await pb.listRecords("users", {
+          filter: `id = "${client.owner}"`
+        });
+        const trainer = res.items?.[0];
+        if (trainer) {
+          pb.applyBranding(trainer);
+          if (trainer.brand_name) {
+            document.getElementById("pageTitle").textContent = trainer.brand_name;
+          }
+        }
+      } catch {
+        // Optional branding — ignore if restricted by API rules
+      }
+    }
+
+    async function loadMyWorkouts() {
+      showError("");
+      try {
+        const wRes = await pb.listRecords("workouts", {
+          filter: `client = "${client.id}"`,
+          sort: "-date,-created"
+        });
+
+        if (!wRes.items.length) {
+          workoutListEl.innerHTML = `
+            <div class="card">
+              <p class="muted">No workouts assigned yet. Your trainer will add them here.</p>
+            </div>
+          `;
+          return;
+        }
+
+        workoutListEl.innerHTML = "";
+        for (const w of wRes.items) {
+          const sRes = await pb.listRecords("sets", {
+            filter: `workout = "${w.id}"`,
+            sort: "created"
+          });
+          workoutListEl.appendChild(renderWorkoutCard(w, sRes.items));
+        }
+      } catch (err) {
+        showError(`Failed to load workouts: ${err.message}`);
+      }
+    }
+
+    function renderWorkoutCard(workout, sets) {
+      const card = document.createElement("div");
+      card.className = "workout-card";
+
+      const dateStr = workout.date ? workout.date.slice(0, 10) : "";
+      const rowsHtml = sets.length
+        ? sets.map((s) => `
+            <tr>
+              <td>${escapeHtml(s.exercise)}</td>
+              <td>${s.reps ?? "-"}</td>
+              <td>${s.weight ?? "-"} kg</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="3" class="muted">No sets listed for this workout.</td></tr>`;
+
+      card.innerHTML = `
+        <div class="workout-header">
+          <span class="workout-title">${escapeHtml(workout.title)}</span>
+          ${dateStr ? `<span class="badge">${dateStr}</span>` : ""}
+        </div>
+        ${workout.notes ? `<p class="muted">${escapeHtml(workout.notes)}</p>` : ""}
+        <table class="sets-table">
+          <thead>
+            <tr><th>Exercise</th><th>Reps</th><th>Weight</th></tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+      return card;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
   </script>
 </body>

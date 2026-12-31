@@ -5,24 +5,365 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trainer Dashboard</title>
   <link rel="stylesheet" href="/shared/styles.css" />
+  <style>
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.25rem;
+    }
+    @media (min-width: 768px) {
+      .grid {
+        grid-template-columns: 280px 1fr;
+      }
+    }
+    .client-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+    .client-item {
+      padding: 0.7rem 0.9rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg);
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .client-item.active {
+      border-color: var(--accent);
+      background: rgba(34, 197, 94, 0.12);
+    }
+    .workout-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+      margin-top: 1rem;
+    }
+    .workout-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .sets-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.75rem 0;
+      font-size: 0.9rem;
+    }
+    .sets-table th, .sets-table td {
+      text-align: left;
+      padding: 0.45rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .inline-form {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr auto;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+    @media (max-width: 600px) {
+      .inline-form {
+        grid-template-columns: 1fr 1fr;
+      }
+      .inline-form input[name="exercise"] {
+        grid-column: span 2;
+      }
+      .inline-form button {
+        grid-column: span 2;
+      }
+    }
+    .btn-sm {
+      width: auto;
+      padding: 0.45rem 0.8rem;
+      font-size: 0.85rem;
+    }
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid var(--danger);
+    }
+    .section-title {
+      font-size: 1.1rem;
+      margin-bottom: 0.5rem;
+    }
+    hr.divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 1rem 0;
+    }
+  </style>
 </head>
 <body>
   <div class="container">
     <div class="topbar">
-      <h1>Trainer Dashboard</h1>
+      <div>
+        <h1>Trainer Dashboard</h1>
+        <p class="muted" id="trainerInfo"></p>
+      </div>
       <button class="btn btn-secondary" onclick="pb.logout()">Log Out</button>
     </div>
-    <div class="card">
-      <p id="welcome"></p>
+
+    <div class="error" id="statusBox"></div>
+
+    <div class="grid">
+      <!-- Left: Clients List -->
+      <div class="card">
+        <h2 class="section-title">My Clients</h2>
+        <p class="muted">Select a client to manage workouts and sets.</p>
+        <ul class="client-list" id="clientList">
+          <li class="muted">Loading clients...</li>
+        </ul>
+      </div>
+
+      <!-- Right: Workouts & Sets for Selected Client -->
+      <div class="card">
+        <div id="noClientSelected">
+          <p class="muted">Pick a client from the left to view or add workouts.</p>
+        </div>
+
+        <div id="clientWorkspace" class="hidden">
+          <h2 class="section-title" id="selectedClientTitle"></h2>
+
+          <form id="createWorkoutForm">
+            <div class="field">
+              <label for="wTitle">Workout Title</label>
+              <input id="wTitle" type="text" placeholder="e.g. Push Day A" required />
+            </div>
+            <div class="field">
+              <label for="wDate">Date</label>
+              <input id="wDate" type="date" />
+            </div>
+            <div class="field">
+              <label for="wNotes">Notes (optional)</label>
+              <textarea id="wNotes" rows="2" placeholder="Warm-up, tempo, cues..."></textarea>
+            </div>
+            <button class="btn" type="submit">+ Add Workout</button>
+          </form>
+
+          <hr class="divider" />
+
+          <h3 class="section-title">Assigned Workouts</h3>
+          <div id="workoutList">
+            <p class="muted">No workouts yet.</p>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
+
   <script src="/shared/api.js"></script>
   <script>
-    const user = pb.requireAuth("trainer");
-    if (user) {
-      pb.applyBranding(user);
-      document.getElementById("welcome").textContent =
-        `Signed in as trainer: ${user.name || user.email} (ID: ${user.id})`;
+    const trainer = pb.requireAuth("trainer");
+    const statusBox = document.getElementById("statusBox");
+    const clientListEl = document.getElementById("clientList");
+    const noClientEl = document.getElementById("noClientSelected");
+    const workspaceEl = document.getElementById("clientWorkspace");
+    const selectedTitleEl = document.getElementById("selectedClientTitle");
+    const workoutListEl = document.getElementById("workoutList");
+    const createWorkoutForm = document.getElementById("createWorkoutForm");
+
+    let selectedClient = null;
+
+    if (trainer) {
+      pb.applyBranding(trainer);
+      document.getElementById("trainerInfo").textContent =
+        `${trainer.name || trainer.email} (ID: ${trainer.id})`;
+      document.getElementById("wDate").value = new Date().toISOString().slice(0, 10);
+      loadClients();
+    }
+
+    function showError(msg) {
+      statusBox.textContent = msg || "";
+    }
+
+    async function loadClients() {
+      showError("");
+      try {
+        const res = await pb.listRecords("users", {
+          filter: `role = "client"`,
+          sort: "name"
+        });
+        clientListEl.innerHTML = "";
+
+        if (!res.items.length) {
+          clientListEl.innerHTML =
+            `<li class="muted">No clients yet. In PocketBase Admin, set a client's <code>owner</code> field to <code>${trainer.id}</code>.</li>`;
+          return;
+        }
+
+        res.items.forEach((client) => {
+          const li = document.createElement("li");
+          li.className = "client-item" + (selectedClient?.id === client.id ? " active" : "");
+          li.innerHTML = `<span>${client.name || client.email}</span><span class="muted">→</span>`;
+          li.addEventListener("click", () => selectClient(client));
+          clientListEl.appendChild(li);
+        });
+      } catch (err) {
+        showError(`Failed to load clients: ${err.message}`);
+      }
+    }
+
+    async function selectClient(client) {
+      selectedClient = client;
+      selectedTitleEl.textContent = `Workouts for ${client.name || client.email}`;
+      noClientEl.classList.add("hidden");
+      workspaceEl.classList.remove("hidden");
+
+      document.querySelectorAll(".client-item").forEach((el) => el.classList.remove("active"));
+      loadClients();
+      await loadWorkouts(client.id);
+    }
+
+    async function loadWorkouts(clientId) {
+      showError("");
+      workoutListEl.innerHTML = `<p class="muted">Loading workouts...</p>`;
+      try {
+        const wRes = await pb.listRecords("workouts", {
+          filter: `client = "${clientId}"`,
+          sort: "-date,-created"
+        });
+
+        if (!wRes.items.length) {
+          workoutListEl.innerHTML = `<p class="muted">No workouts assigned yet.</p>`;
+          return;
+        }
+
+        workoutListEl.innerHTML = "";
+        for (const w of wRes.items) {
+          const sRes = await pb.listRecords("sets", {
+            filter: `workout = "${w.id}"`,
+            sort: "created"
+          });
+          workoutListEl.appendChild(renderWorkoutCard(w, sRes.items));
+        }
+      } catch (err) {
+        showError(`Failed to load workouts: ${err.message}`);
+      }
+    }
+
+    function renderWorkoutCard(workout, sets) {
+      const card = document.createElement("div");
+      card.className = "workout-card";
+
+      const dateStr = workout.date ? workout.date.slice(0, 10) : "";
+      const rowsHtml = sets.length
+        ? sets.map((s) => `
+            <tr>
+              <td>${escapeHtml(s.exercise)}</td>
+              <td>${s.reps ?? "-"}</td>
+              <td>${s.weight ?? "-"}</td>
+              <td style="text-align:right">
+                <button class="btn btn-sm btn-danger" data-del-set="${s.id}" type="button">×</button>
+              </td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4" class="muted">No sets added yet.</td></tr>`;
+
+      card.innerHTML = `
+        <div class="workout-header">
+          <div>
+            <strong>${escapeHtml(workout.title)}</strong>
+            ${dateStr ? `<span class="muted"> • ${dateStr}</span>` : ""}
+          </div>
+          <button class="btn btn-sm btn-danger" data-del-workout="${workout.id}" type="button">Delete</button>
+        </div>
+        ${workout.notes ? `<p class="muted">${escapeHtml(workout.notes)}</p>` : ""}
+        <table class="sets-table">
+          <thead>
+            <tr><th>Exercise</th><th>Reps</th><th>Weight</th><th></th></tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+        <form class="inline-form" data-add-set="${workout.id}">
+          <input name="exercise" type="text" placeholder="Exercise (e.g. Bench Press)" required />
+          <input name="reps" type="number" placeholder="Reps" min="0" />
+          <input name="weight" type="number" placeholder="kg" step="0.5" min="0" />
+          <button class="btn btn-sm" type="submit">+ Set</button>
+        </form>
+      `;
+
+      // Delete workout
+      card.querySelector(`[data-del-workout="${workout.id}"]`).addEventListener("click", async () => {
+        if (!confirm(`Delete workout "${workout.title}" and all its sets?`)) return;
+        try {
+          await pb.deleteRecord("workouts", workout.id);
+          await loadWorkouts(selectedClient.id);
+        } catch (err) {
+          showError(`Delete workout failed: ${err.message}`);
+        }
+      });
+
+      // Delete individual set
+      card.querySelectorAll("[data-del-set]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await pb.deleteRecord("sets", btn.dataset.delSet);
+            await loadWorkouts(selectedClient.id);
+          } catch (err) {
+            showError(`Delete set failed: ${err.message}`);
+          }
+        });
+      });
+
+      // Add set
+      card.querySelector(`[data-add-set="${workout.id}"]`).addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        try {
+          await pb.createRecord("sets", {
+            workout: workout.id,
+            exercise: form.exercise.value.trim(),
+            reps: form.reps.value ? Number(form.reps.value) : 0,
+            weight: form.weight.value ? Number(form.weight.value) : 0
+          });
+          await loadWorkouts(selectedClient.id);
+        } catch (err) {
+          showError(`Add set failed: ${err.message}`);
+        }
+      });
+
+      return card;
+    }
+
+    createWorkoutForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!selectedClient) return;
+      showError("");
+      try {
+        await pb.createRecord("workouts", {
+          client: selectedClient.id,
+          owner: trainer.id,
+          title: document.getElementById("wTitle").value.trim(),
+          date: document.getElementById("wDate").value
+            ? `${document.getElementById("wDate").value} 12:00:00.000Z`
+            : "",
+          notes: document.getElementById("wNotes").value.trim()
+        });
+        document.getElementById("wTitle").value = "";
+        document.getElementById("wNotes").value = "";
+        await loadWorkouts(selectedClient.id);
+      } catch (err) {
+        showError(`Create workout failed: ${err.message}`);
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
   </script>
 </body>
