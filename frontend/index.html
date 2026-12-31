@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fitness App — Sign In</title>
+  <link rel="stylesheet" href="/shared/styles.css" />
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="card auth-card">
+      <h1>Fitness App</h1>
+      <p class="subtitle">Trainer &amp; client workspace</p>
+
+      <div class="tabs">
+        <button class="tab active" id="tabLogin" type="button">Log In</button>
+        <button class="tab" id="tabRegister" type="button">Create Account</button>
+      </div>
+
+      <div class="error" id="errorBox"></div>
+
+      <!-- Login Form -->
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginEmail">Email</label>
+          <input id="loginEmail" type="email" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" type="password" required autocomplete="current-password" />
+        </div>
+        <button class="btn" type="submit">Log In</button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="registerForm" class="hidden">
+        <div class="field">
+          <label for="regName">Name</label>
+          <input id="regName" type="text" required />
+        </div>
+        <div class="field">
+          <label for="regEmail">Email</label>
+          <input id="regEmail" type="email" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="regRole">Role</label>
+          <select id="regRole" required>
+            <option value="trainer">Trainer</option>
+            <option value="client">Client</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="regPassword">Password (min 8 chars)</label>
+          <input id="regPassword" type="password" minlength="8" required autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="regPasswordConfirm">Confirm Password</label>
+          <input id="regPasswordConfirm" type="password" minlength="8" required autocomplete="new-password" />
+        </div>
+        <button class="btn" type="submit">Create Account</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/shared/api.js"></script>
+  <script>
+    const tabLogin = document.getElementById("tabLogin");
+    const tabRegister = document.getElementById("tabRegister");
+    const loginForm = document.getElementById("loginForm");
+    const registerForm = document.getElementById("registerForm");
+    const errorBox = document.getElementById("errorBox");
+
+    function redirectByRole(user) {
+      window.location.href = user.role === "trainer"
+        ? "/trainer/index.html"
+        : "/client/index.html";
+    }
+
+    // Already logged in? Skip login screen.
+    if (pb.auth.isLoggedIn()) {
+      redirectByRole(pb.auth.user);
+    }
+
+    tabLogin.addEventListener("click", () => {
+      tabLogin.classList.add("active");
+      tabRegister.classList.remove("active");
+      loginForm.classList.remove("hidden");
+      registerForm.classList.add("hidden");
+      errorBox.textContent = "";
+    });
+
+    tabRegister.addEventListener("click", () => {
+      tabRegister.classList.add("active");
+      tabLogin.classList.remove("active");
+      registerForm.classList.remove("hidden");
+      loginForm.classList.add("hidden");
+      errorBox.textContent = "";
+    });
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.textContent = "";
+      try {
+        const user = await pb.login(
+          document.getElementById("loginEmail").value.trim(),
+          document.getElementById("loginPassword").value
+        );
+        redirectByRole(user);
+      } catch (err) {
+        errorBox.textContent = err.message;
+      }
+    });
+
+    registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.textContent = "";
+      const password = document.getElementById("regPassword").value;
+      const passwordConfirm = document.getElementById("regPasswordConfirm").value;
+      if (password !== passwordConfirm) {
+        errorBox.textContent = "Passwords do not match.";
+        return;
+      }
+      try {
+        await pb.register({
+          name: document.getElementById("regName").value.trim(),
+          email: document.getElementById("regEmail").value.trim(),
+          role: document.getElementById("regRole").value,
+          password,
+          passwordConfirm
+        });
+        redirectByRole(pb.auth.user);
+      } catch (err) {
+        errorBox.textContent = err.message;
+      }
+    });
+  </script>
+</body>
+</html>

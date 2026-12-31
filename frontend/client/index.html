@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Client View</title>
+  <link rel="stylesheet" href="/shared/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <h1>My Workouts</h1>
+      <button class="btn btn-secondary" onclick="pb.logout()">Log Out</button>
+    </div>
+    <div class="card">
+      <p id="welcome"></p>
+    </div>
+  </div>
+  <script src="/shared/api.js"></script>
+  <script>
+    const user = pb.requireAuth("client");
+    if (user) {
+      pb.applyBranding(user);
+      document.getElementById("welcome").textContent =
+        `Signed in as client: ${user.name || user.email} (ID: ${user.id})`;
+    }
+  </script>
+</body>
+</html>
