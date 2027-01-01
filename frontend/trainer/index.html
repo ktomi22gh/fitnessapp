@@ -50,6 +50,7 @@
       align-items: center;
       gap: 0.5rem;
       margin-bottom: 0.5rem;
+      flex-wrap: wrap;
     }
     .muted {
       color: var(--muted);
@@ -63,8 +64,50 @@
     }
     .sets-table th, .sets-table td {
       text-align: left;
-      padding: 0.45rem 0.5rem;
+      padding: 0.45rem 0.35rem;
       border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    .row-pass {
+      background: rgba(34, 197, 94, 0.14);
+    }
+    .row-fail {
+      background: rgba(239, 68, 68, 0.16);
+    }
+    .cell-input {
+      width: 68px;
+      padding: 0.35rem 0.45rem;
+      font-size: 0.9rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+    .status-btns {
+      display: flex;
+      gap: 0.3rem;
+      align-items: center;
+    }
+    .st-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.9rem;
+    }
+    .st-btn.pass.active {
+      background: #22c55e;
+      color: #052e16;
+      border-color: #22c55e;
+    }
+    .st-btn.fail.active {
+      background: #ef4444;
+      color: #fff;
+      border-color: #ef4444;
     }
     .inline-form {
       display: grid;
@@ -92,6 +135,11 @@
       background: transparent;
       color: var(--danger);
       border: 1px solid var(--danger);
+    }
+    .btn-copy {
+      background: transparent;
+      color: var(--accent);
+      border: 1px solid var(--accent);
     }
     .section-title {
       font-size: 1.1rem;
@@ -137,9 +185,12 @@
         </div>
 
         <div id="clientWorkspace" class="hidden">
-          <h2 class="section-title" id="selectedClientTitle"></h2>
+          <div class="workout-header">
+            <h2 class="section-title" id="selectedClientTitle" style="margin:0;"></h2>
+            <button class="btn btn-sm btn-copy" id="copyLastBtn" type="button">+ Copy Last Workout</button>
+          </div>
 
-          <form id="createWorkoutForm">
+          <form id="createWorkoutForm" style="margin-top:0.75rem;">
             <div class="field">
               <label for="wTitle">Workout Title</label>
               <input id="wTitle" type="text" placeholder="e.g. Push Day A" required />
@@ -158,6 +209,7 @@
           <hr class="divider" />
 
           <h3 class="section-title">Assigned Workouts</h3>
+          <p class="muted">Edit reps/kg directly — changes auto-save. Tap ✓ (green) or ✗ (red).</p>
           <div id="workoutList">
             <p class="muted">No workouts yet.</p>
           </div>
@@ -176,8 +228,10 @@
     const selectedTitleEl = document.getElementById("selectedClientTitle");
     const workoutListEl = document.getElementById("workoutList");
     const createWorkoutForm = document.getElementById("createWorkoutForm");
+    const copyLastBtn = document.getElementById("copyLastBtn");
 
     let selectedClient = null;
+    let latestWorkouts = [];
 
     if (trainer) {
       pb.applyBranding(trainer);
@@ -209,7 +263,7 @@
         res.items.forEach((client) => {
           const li = document.createElement("li");
           li.className = "client-item" + (selectedClient?.id === client.id ? " active" : "");
-          li.innerHTML = `<span>${client.name || client.email}</span><span class="muted">→</span>`;
+          li.innerHTML = `<span>${escapeHtml(client.name || client.email)}</span><span class="muted">→</span>`;
           li.addEventListener("click", () => selectClient(client));
           clientListEl.appendChild(li);
         });
@@ -223,8 +277,6 @@
       selectedTitleEl.textContent = `Workouts for ${client.name || client.email}`;
       noClientEl.classList.add("hidden");
       workspaceEl.classList.remove("hidden");
-
-      document.querySelectorAll(".client-item").forEach((el) => el.classList.remove("active"));
       loadClients();
       await loadWorkouts(client.id);
     }
@@ -237,6 +289,7 @@
           filter: `client = "${clientId}"`,
           sort: "-date,-created"
         });
+        latestWorkouts = wRes.items;
 
         if (!wRes.items.length) {
           workoutListEl.innerHTML = `<p class="muted">No workouts assigned yet.</p>`;
@@ -262,16 +315,27 @@
 
       const dateStr = workout.date ? workout.date.slice(0, 10) : "";
       const rowsHtml = sets.length
-        ? sets.map((s) => `
-            <tr>
+        ? sets.map((s) => {
+            const rowClass = s.status === "pass" ? "row-pass" : s.status === "fail" ? "row-fail" : "";
+            return `
+            <tr class="${rowClass}" data-set-row="${s.id}">
               <td>${escapeHtml(s.exercise)}</td>
-              <td>${s.reps ?? "-"}</td>
-              <td>${s.weight ?? "-"}</td>
-              <td style="text-align:right">
-                <button class="btn btn-sm btn-danger" data-del-set="${s.id}" type="button">×</button>
+              <td>
+                <input class="cell-input" type="number" min="0" value="${s.reps ?? 0}" data-edit-reps="${s.id}" />
+              </td>
+              <td>
+                <input class="cell-input" type="number" min="0" step="0.5" value="${s.weight ?? 0}" data-edit-weight="${s.id}" />
+              </td>
+              <td>
+                <div class="status-btns">
+                  <button class="st-btn pass ${s.status === "pass" ? "active" : ""}" data-status="pass" data-set-id="${s.id}" type="button" title="Hit target (Green)">✓</button>
+                  <button class="st-btn fail ${s.status === "fail" ? "active" : ""}" data-status="fail" data-set-id="${s.id}" type="button" title="Missed / Adjusted (Red)">✗</button>
+                  <button class="btn btn-sm btn-danger" data-del-set="${s.id}" type="button" style="padding:0.2rem 0.45rem;">×</button>
+                </div>
               </td>
             </tr>
-          `).join("")
+          `;
+          }).join("")
         : `<tr><td colspan="4" class="muted">No sets added yet.</td></tr>`;
 
       card.innerHTML = `
@@ -285,7 +349,7 @@
         ${workout.notes ? `<p class="muted">${escapeHtml(workout.notes)}</p>` : ""}
         <table class="sets-table">
           <thead>
-            <tr><th>Exercise</th><th>Reps</th><th>Weight</th><th></th></tr>
+            <tr><th>Exercise</th><th>Reps</th><th>kg</th><th>Status</th></tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
         </table>
@@ -296,6 +360,46 @@
           <button class="btn btn-sm" type="submit">+ Set</button>
         </form>
       `;
+
+      // Inline edit reps
+      card.querySelectorAll("[data-edit-reps]").forEach((inp) => {
+        inp.addEventListener("change", async () => {
+          try {
+            await pb.updateRecord("sets", inp.dataset.editReps, {
+              reps: inp.value ? Number(inp.value) : 0
+            });
+          } catch (err) {
+            showError(`Save reps failed: ${err.message}`);
+          }
+        });
+      });
+
+      // Inline edit weight
+      card.querySelectorAll("[data-edit-weight]").forEach((inp) => {
+        inp.addEventListener("change", async () => {
+          try {
+            await pb.updateRecord("sets", inp.dataset.editWeight, {
+              weight: inp.value ? Number(inp.value) : 0
+            });
+          } catch (err) {
+            showError(`Save kg failed: ${err.message}`);
+          }
+        });
+      });
+
+      // One-tap Green / Red status toggle
+      card.querySelectorAll("[data-status]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = btn.dataset.setId;
+          const nextStatus = btn.classList.contains("active") ? "" : btn.dataset.status;
+          try {
+            await pb.updateRecord("sets", id, { status: nextStatus });
+            await loadWorkouts(selectedClient.id);
+          } catch (err) {
+            showError(`Status update failed: ${err.message}`);
+          }
+        });
+      });
 
       // Delete workout
       card.querySelector(`[data-del-workout="${workout.id}"]`).addEventListener("click", async () => {
@@ -329,7 +433,8 @@
             workout: workout.id,
             exercise: form.exercise.value.trim(),
             reps: form.reps.value ? Number(form.reps.value) : 0,
-            weight: form.weight.value ? Number(form.weight.value) : 0
+            weight: form.weight.value ? Number(form.weight.value) : 0,
+            status: ""
           });
           await loadWorkouts(selectedClient.id);
         } catch (err) {
@@ -339,6 +444,43 @@
 
       return card;
     }
+
+    // Copy last workout (like adding a new column in Google Sheets)
+    copyLastBtn.addEventListener("click", async () => {
+      if (!selectedClient) return;
+      if (!latestWorkouts.length) {
+        showError("No previous workout to copy yet.");
+        return;
+      }
+      showError("");
+      try {
+        const last = latestWorkouts[0];
+        const today = new Date().toISOString().slice(0, 10);
+        const newWorkout = await pb.createRecord("workouts", {
+          client: selectedClient.id,
+          owner: trainer.id,
+          title: last.title,
+          date: `${today} 12:00:00.000Z`,
+          notes: last.notes || ""
+        });
+        const oldSets = await pb.listRecords("sets", {
+          filter: `workout = "${last.id}"`,
+          sort: "created"
+        });
+        for (const s of oldSets.items) {
+          await pb.createRecord("sets", {
+            workout: newWorkout.id,
+            exercise: s.exercise,
+            reps: s.reps ?? 0,
+            weight: s.weight ?? 0,
+            status: ""
+          });
+        }
+        await loadWorkouts(selectedClient.id);
+      } catch (err) {
+        showError(`Copy workout failed: ${err.message}`);
+      }
+    });
 
     createWorkoutForm.addEventListener("submit", async (e) => {
       e.preventDefault();
